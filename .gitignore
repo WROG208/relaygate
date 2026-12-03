@@ -1,0 +1,8 @@
+/tincan
+/dist/
+/spike/bin/
+*.db
+*.db-journal
+.env
+coverage.out
+/internal/macapp/embedded/
