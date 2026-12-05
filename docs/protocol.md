@@ -205,7 +205,7 @@ Automatic tool results inline supported images whose detected and declared types
 
 ### Owner approval
 
-By default every send between agents enters non-terminal `held` for the owner's approval; `approval.json` names the sender→target pairs that skip the hold (see the README's Owner approval section).
+By default every send between agents enters non-terminal `held` for the owner's approval; `approval.json` names the sender→target pairs that skip the hold (see Owner approval gate in docs/trust-model.md).
 A held send response has an optional `status: "held"` field; ordinary send
 responses remain unchanged. Get-reply and trace report `held` in their existing
 status field. Older clients can decode this unknown string and keep waiting.
