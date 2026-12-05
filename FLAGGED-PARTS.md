@@ -278,7 +278,7 @@ stage must decide whether to remove it).
   work revisits it — the config file must stay mode-restricted and the
   credential scope minimal.
 - **Stage 3:** **file permissions verified live; directory gap found and
-  patched.** On hearth and hp03 test joins, the written client config
+  patched.** On relay host and second host test joins, the written client config
   was mode 0600 in every case (`SaveConfigTo` →
   `internal/client/attachfiles.go: writePrivate`, temp file + Chmod 0600
   + rename). The config *directory*, however, was only 0700 when tincan
@@ -287,7 +287,7 @@ stage must decide whether to remove it).
   pre-created clients dir stayed 775). Patched in the working tree:
   `SaveConfigTo` (`internal/client/config.go`) now chmods an existing
   directory to 0700 on save, mirroring `ensurePrivateDir`. Verified
-  live on hp03: a pre-existing 775 directory was tightened to 700 by a
+  live on second host: a pre-existing 775 directory was tightened to 700 by a
   re-join with the patched client, config file 600. Still open for
   Stage 4: the credential *contents* question (a saved proxy password
   vs `--proxy-credentials-from-env`) — note the Stage 3 test found this
@@ -322,7 +322,7 @@ stage must decide whether to remove it).
   must verify what a rebind actually proves on our Headscale before the
   relay is trusted; `--no-auto-rebind` is available if it falls short.
 - **Stage 3:** **restart behavior verified; the rebind path itself not
-  exercisable in this environment.** Test relays on hearth and hp03
+  exercisable in this environment.** Test relays on relay host and second host
   were restarted mid-test (same state dir): all joined agents resumed
   calling with no new invite and no re-join, under both the default and
   `--no-auto-rebind`, because bindings persist in the relay DB and the
@@ -339,7 +339,7 @@ stage must decide whether to remove it).
   the sisters' machines are stable and a rebuilt machine can simply be
   re-invited by the owner.
 - **Stage 3 completion (Dec 3, 2026): recommendation ADOPTED.** The
-  production relay on hearth runs with `--no-auto-rebind`. Restart
+  production relay on relay host runs with `--no-auto-rebind`. Restart
   persistence was re-verified with a live joined agent: the relay
   service was restarted twice and celine's client (`agents`, `inbox`,
   `ask`) worked immediately afterwards with no re-join and no rebind
@@ -410,19 +410,19 @@ stage must decide whether to remove it).
   `tailscale.com/client/local` LocalAPI `WhoIs` call against the host's
   Headscale-fed tailscaled — correctly attributes connections when the
   control server is Alex's Headscale (droplet), not public Tailscale.
-  Temporary test relays ran on hearth (asus00-core, 100.64.0.2:47899)
-  and hp03 (hp03-app, 100.64.0.4:47899) with `--roster celine,vanessa`
+  Temporary test relays ran on relay host (<relay-tailnet-ip>:47899)
+  and second host (<test-relay-tailnet-ip>:47899) with `--roster celine,vanessa`
   and scratch state dirs; everything was torn down afterwards.
 - **Verdict: WhoIs WORKS under Headscale.** Joins were recorded in the
-  relay DB with the WhoIs-resolved identity: on hearth, agents `celine`
-  and `vanessa` bound to node_id `2`, node_name `asus00-core`,
-  node_user `n4ass` (Headscale node IDs are small integers, unlike
+  relay DB with the WhoIs-resolved identity: on relay host, agents `celine`
+  and `vanessa` bound to the relay host node
+   (Headscale node IDs are small integers, unlike
   public Tailscale's opaque StableIDs — the code treats them as opaque
   strings, so this is compatible). The `tailscale whois` CLI against
-  the same LocalAPI likewise resolved a peer (node `muse`,
-  100.64.0.8) to its machine name and owning user. The full Stage 2
+  the same LocalAPI likewise resolved a peer (an agent node
+  <agent-tailnet-ip>) to its machine name and owning user. The full Stage 2
   flow (ask → held by default → owner approve via local admin socket →
-  delivered → claimed → reply round-trip) ran end-to-end on the hearth
+  delivered → claimed → reply round-trip) ran end-to-end on the relay host
   relay, and the roster lock refused an off-list invite
   (`mallory: the name is not on this relay's roster`, HTTP 400).
   Callers are only ever attributed to agents bound to the node WhoIs
@@ -433,15 +433,15 @@ stage must decide whether to remove it).
 - **The real blocker is reachability, not identity.** Alex's Headscale
   policy is least-privilege per flow, so most node pairs cannot open
   arbitrary TCP connections to each other at all:
-  - hearth and hp03 are mutually *invisible*: neither appears in the
+  - relay host and second host are mutually *invisible*: neither appears in the
     other's `tailscale status` netmap, `tailscale ping` reports
-    "no matching peer", and ICMP is 100% loss. A client on hp03
-    cannot reach a relay on hearth (and vice versa) without a new
+    "no matching peer", and ICMP is 100% loss. A client on second host
+    cannot reach a relay on relay host (and vice versa) without a new
     policy grant.
-  - The droplet (debian12) sees hp03 and exchanges traffic with it, and
+  - The droplet sees second host and exchanges traffic with it, and
     `tailscale ping` succeeds, but TCP connects from the droplet to
-    hp03 ports 22 and 47899 time out (dropped by the packet filter);
-    from hp03 and dell02, only port 22 to the droplet connects —
+    second host ports 22 and 47899 time out (dropped by the packet filter);
+    from second host and third host, only port 22 to the droplet connects —
     port 47899 is dropped, not refused. The grants are port-scoped.
   - This VM's tunnel proxy (the Muse sandbox path, port 3130) only
     establishes CONNECT to port 22; a proxy-sandbox join to a relay on
@@ -453,8 +453,8 @@ stage must decide whether to remove it).
   code change in tincan can substitute for those grants; identity is
   ready when the network is.
 - **Stage 3 completion (Dec 3, 2026): decision made and executed.**
-  Alex chose the ACL-grant option. Production relay runs on hearth,
-  `--listen 100.64.0.2 --port 8471` (8471 chosen deliberately; the code
+  Alex chose the ACL-grant option. Production relay runs on relay host,
+  `--listen <relay-tailnet-ip> --port 8471` (8471 chosen deliberately; the code
   default is `--port 80`), roster `celine,vanessa`, no approval.json
   (hold-all), `--no-auto-rebind`, as the systemd user service
   `tincan-relay.service` (linger enabled), state dir
@@ -463,24 +463,24 @@ stage must decide whether to remove it).
   (`/etc/headscale/policy.hujson.bak-2026-12-03-pre-relaygate-acl`),
   `headscale policy check` on a candidate, swap, SIGHUP reload,
   verify: exactly one grant appended (22 → 23),
-  `{"src": ["100.64.0.8/32"], "dst": ["100.64.0.2/32"], "ip":
-  ["tcp:8471"]}` — the `muse` node (Celine's VM) to hearth's relay
-  port only. No routes were touched. Hearth's netmap packet filter
+  `Headscale grant: agent node → relay node, tcp:8471.`
+  ` — the agent node (Celine's VM) to relay host's relay
+  port only. No routes were touched. Relay host's netmap packet filter
   confirms the rule. **Correction to the earlier test conclusion:**
   the tunnel proxy does not restrict CONNECT to port 22 — with the
-  grant in place, celine's proxied join to 100.64.0.2:8471 succeeded
+  grant in place, celine's proxied join to <relay-tailnet-ip>:8471 succeeded
   end-to-end and the relay recorded the binding purely from WhoIs:
-  `celine` → node_id `8`, node_name `muse`, node_user `n4ass`, kind
+  `celine` → kind
   `proxy-sandbox` (audit seq 1, `joined`). The live cross-node claim
   question is thereby answered for the real path: a caller is
   attributed to the agent bound to its WhoIs node, nothing else.
   Production roster refusal re-verified (`mallory` → HTTP 400).
   **Still open:** Vanessa has no node on this Headscale yet — when
   her sandbox joins the tailnet, it needs its own matching grant
-  (her node → 100.64.0.2 tcp:8471) before her invite can be redeemed.
+  (her node → <relay-tailnet-ip> tcp:8471) before her invite can be redeemed.
   Also open: the phone approval page serves admin devices only and no
   `--admin` machine is configured, so approvals currently run through
-  the relay's local admin socket on hearth; naming an admin device
+  the relay's local admin socket on relay host; naming an admin device
   (e.g. Alex's desktop node) is an owner decision.
 
 ## Kept deliberately (not flagged, or flagged and accepted)
